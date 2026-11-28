@@ -559,6 +559,7 @@ function renderDia(){
       '<dl>'+fila('Lugar',e.lugar)+fila('Organizador',e.organizador)+'</dl>'+
       (e.descripcion ? '<p>'+esc(e.descripcion)+'</p>' : '')+
       participantes(e)+
+      (esAdmin() ? '<button type="button" class="btn btn-sm" data-editar="'+esc(baseId(e))+'">✏️ Editar evento</button>' : '')+
       (esAdmin() ? '<button type="button" class="btn btn-sm" data-lista="'+esc(baseId(e))+'">👥 '+(Array.isArray(e.participantes)?'Editar':'Cargar')+' lista de invitados</button>' : '')+
       (/^https?:\/\//i.test(e.url||'') ? '<a class="btn btn-primary" href="'+esc(e.url)+'" target="_blank" rel="noopener noreferrer">Ver más información<span class="sr-only"> (se abre en una pestaña nueva)</span></a>' : '')+
       '</li>').join('')+'</ul>'+ubics.map(panelUbicacion).join('')+'</div>';
@@ -596,7 +597,8 @@ function aviso(txt){ const t = $('toast'); t.textContent = txt; t.hidden = false
 function msg(txt, tipo){ $('dn-msg').innerHTML = txt ? '<div class="msg '+(tipo||'')+'">'+txt+'</div>' : ''; }
 
 function abrirNuevo(fecha){
-  const f = $('f-nuevo'); f.reset(); msg('');
+  const f = $('f-nuevo'); f.reset(); msg(''); delete f.dataset.editId;
+  $('dn-t').textContent = 'Agregar evento'; $('n-ok').textContent = 'Publicar evento';
   $('n-fecha').value = validFecha(fecha) ? fecha : (ruta.v==='dia' ? ruta.dia : iso(hoy));
   $('n-hasta-w').hidden = true;
   const lugares = new Set(['Microsoft Teams']); Object.values(UBIC).forEach(u => lugares.add(u.nombre)); eventos.forEach(e => e.lugar && lugares.add(e.lugar));
@@ -608,6 +610,21 @@ function abrirNuevo(fecha){
   $('n-editar').href = repoActual() ? 'https://github.com/'+repoActual()+'/edit/main/'+ARCHIVO : 'https://github.com';
   $('dlg-nuevo').showModal();
   $('n-titulo').focus();
+}
+
+/* Abre la misma ventana de «Agregar evento» precargada con un evento existente (solo administración) */
+function abrirEditar(id){
+  const x = eventos.find(e => baseId(e)===id); if(!x) return;
+  abrirNuevo(x.recurrencia ? x.recurrencia.desde : x.fecha);
+  $('f-nuevo').dataset.editId = id;
+  $('dn-t').textContent = 'Editar evento'; $('n-ok').textContent = 'Guardar cambios';
+  $('n-titulo').value = x.titulo || ''; $('n-ini').value = x.hora_inicio || ''; $('n-fin').value = x.hora_fin || '';
+  $('n-lugar').value = x.lugar || ''; $('n-cat').value = x.categoria || ''; $('n-mod').value = x.modalidad || 'presencial';
+  $('n-org').value = x.organizador || ''; $('n-url').value = x.url || ''; $('n-desc').value = x.descripcion || '';
+  $('n-part').value = Array.isArray(x.participantes) ? listaATexto(x.participantes) : '';
+  if(x.recurrencia){ $('n-rep').checked = true; $('n-hasta-w').hidden = false; $('n-hasta').value = x.recurrencia.hasta || ''; }
+  actualizarCuenta($('n-part'));
+  $('dn-masop').open = true;
 }
 
 function leerFormulario(){
@@ -674,6 +691,16 @@ document.addEventListener('input', ev => {
   }
 });
 
+/* Reemplaza un evento existente por los datos del formulario; conserva las fechas excluidas */
+async function ghEditar(repo, token, id, ev){
+  return ghModificar(repo, token, j => {
+    const i = j.eventos.findIndex(x => x.id===id); if(i<0) throw new Error('noevento');
+    const old = j.eventos[i], nuevo = {...ev, id};
+    if(old.excepciones) nuevo.excepciones = old.excepciones;
+    if(old.recurrencia && nuevo.recurrencia && old.recurrencia.excepciones) nuevo.recurrencia.excepciones = old.recurrencia.excepciones;
+    j.eventos[i] = nuevo;
+  }, 'Editar evento: '+ev.titulo);
+}
 async function ghGuardar(repo, token, ev){
   return ghModificar(repo, token, j => { if(j.eventos.some(x => x.id===ev.id)) ev.id += '-'+Date.now().toString(36); j.eventos.push(ev); }, 'Agregar evento: '+ev.titulo);
 }
@@ -699,6 +726,8 @@ async function ghModificar(repo, token, mutar, mensaje){
 $('f-nuevo').addEventListener('submit', async ev => {
   ev.preventDefault();
   const e = leerFormulario();
+  const editId = $('f-nuevo').dataset.editId || '';
+  if(editId) e.id = editId;
   if(e.hora_inicio && e.hora_fin && e.hora_fin <= e.hora_inicio) return msg('La hora de fin debe ser posterior a la de inicio.', 'err');
   if(e.url && !/^https?:\/\//i.test(e.url)) return msg('El enlace debe empezar con https://', 'err');
   if(e.recurrencia && (!validFecha(e.recurrencia.hasta) || e.recurrencia.hasta < e.recurrencia.desde)) { $('dn-masop').open = true; return msg('Indica una fecha válida en «Repetir hasta».', 'err'); }
@@ -710,17 +739,18 @@ $('f-nuevo').addEventListener('submit', async ev => {
   store.set('gh_repo', repo); store.set('gh_token', token); aplicarAdmin();
   const ok = $('n-ok'); ok.disabled = true; ok.textContent = 'Publicando…'; msg('');
   try{
-    await ghGuardar(repo, token, e);
+    await (editId ? ghEditar(repo, token, editId, e) : ghGuardar(repo, token, e));
     const nuevos = expandir([e]);
-    eventos = eventos.concat(nuevos).sort(porHora); prepararCategorias();
-    const f = nuevos[0] && nuevos[0].fecha; if(f) cur = new Date(parse(f).getFullYear(), parse(f).getMonth(), 1);
-    $('dlg-nuevo').close(); ir('calendario'); render(true);
-    aviso('✓ Evento publicado. Para todos los demás aparecerá en aproximadamente 1 minuto.');
+    eventos = eventos.filter(x => !editId || baseId(x)!==editId).concat(nuevos).sort(porHora); prepararCategorias();
+    const f = nuevos[0] && nuevos[0].fecha; if(f) cur = clampMes(new Date(parse(f).getFullYear(), parse(f).getMonth(), 1));
+    $('dlg-nuevo').close(); ir(editId && ruta.v==='dia' && f===ruta.dia ? 'dia/'+f : 'calendario'); render(true);
+    aviso(editId ? '✓ Cambios guardados. Para todos aparecerán en aproximadamente 1 minuto.' : '✓ Evento publicado. Para todos los demás aparecerá en aproximadamente 1 minuto.');
   }catch(err){
     console.error(err);
     $('dn-acceso').open = true;
     msg(err.message==='permiso' ? 'GitHub no aceptó el acceso. Revisa que el repositorio sea correcto y que el token tenga permiso «Contents: Read and write».'
       : err.message==='conflicto' ? 'Otra persona guardó al mismo tiempo. Inténtalo de nuevo.'
+      : err.message==='noevento' ? 'Ese evento ya no existe en GitHub. Recarga la página e inténtalo de nuevo.'
       : 'No se pudo publicar ('+esc(err.message)+'). Revisa tu conexión e inténtalo de nuevo.', 'err');
   }finally{ ok.disabled = false; ok.textContent = 'Publicar evento'; }
 });
@@ -776,6 +806,7 @@ document.addEventListener('click', ev => {
   if(t.closest('[data-cerrar]')) return t.closest('dialog').close();
   if(t.closest('[data-ayuda]')) return abrirAyuda();
   const n = t.closest('[data-nuevo]'); if(n) return abrirNuevo(n.dataset.nuevo);
+  const ed = t.closest('[data-editar]'); if(ed) return abrirEditar(ed.dataset.editar);
   const li = t.closest('[data-lista]'); if(li) return abrirLista(li.dataset.lista);
   if(t.closest('[data-volver]')) return history.length>1 ? history.back() : ir('calendario');
   const d = t.closest('[data-dia]'); if(d) ir('dia/'+d.dataset.dia);
