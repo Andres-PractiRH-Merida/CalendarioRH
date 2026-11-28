@@ -55,6 +55,7 @@ h1{font:800 1.05rem/1.2 var(--font-h);margin:0}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border:1.5px solid var(--line);background:var(--surface);border-radius:var(--pill);cursor:pointer;text-decoration:none;color:var(--text);font-weight:600;font-size:.92rem;transition:background .15s;touch-action:manipulation;white-space:nowrap}
 .btn:hover{background:var(--accent-100);color:var(--text)}
 .btn:active{background:#f9c9d0}
+.btn:disabled,.btn:disabled:hover{opacity:.4;cursor:default;background:var(--surface);color:var(--text)}
 .btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .btn-primary:hover{background:var(--accent-600);border-color:var(--accent-600);color:#fff}
 .btn-sm{min-height:36px;padding:0 12px;font-size:.8rem}
@@ -348,12 +349,17 @@ const DATA_URL = 'data/eventos.json';
 const PALETA = [['#fbd5da','#7a0014','#c8001e'],['#ffefb0','#5c4600','#e6ab00'],['#d3e2f5','#17406e','#2f6db5'],['#d4ecd9','#1d4d2a','#2e8a47'],['#e5d9f2','#43256b','#7b4bb5'],['#fde0c8','#6b3300','#d9701c'],['#d2eeee','#0f4a4a','#1f9494'],['#e8e6e3','#3d3d3d','#8a8a8a']];
 let CATS = {};
 const MODS = {presencial:'Presencial',virtual:'Virtual',hibrido:'Híbrido'};
+/* Rango visible: solo noviembre 2026 a enero 2027 (ambos incluidos) */
+const MES_MIN = new Date(2026, 10, 1);
+const MES_MAX = new Date(2027, 0, 1);
+const clampMes = d => new Date(Math.min(Math.max(d, MES_MIN), MES_MAX));
+const fechaEnRango = s => { const [y,m,d] = s.split('-').map(Number); const f = new Date(y,m-1,d); return f >= MES_MIN && f < new Date(2027, 1, 1); };
 const MAX_PUNTOS = 3;   // puntos de color por día; el resto se indica con "+N más"
 
 /* ========== Estado ========== */
 let eventos = [];
 const hoy = new Date();
-let cur = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
+let cur = clampMes(new Date(hoy.getFullYear(), hoy.getMonth(), 1));
 let ruta = {v:'calendario'};            // {v:'calendario'|'dia', dia?}
 const $ = id => document.getElementById(id);
 
@@ -482,7 +488,7 @@ function leerRuta(){
     setTimeout(() => { aplicarAdmin(); render(); aviso('Modo editor activado en este dispositivo.'); }, 0);
     return {v:'calendario'};
   }
-  if(h.startsWith('dia/') && validFecha(h.slice(4))) return {v:'dia', dia:h.slice(4)};
+  if(h.startsWith('dia/') && validFecha(h.slice(4)) && fechaEnRango(h.slice(4))) return {v:'dia', dia:h.slice(4)};
   return {v:'calendario'};
 }
 function ir(hash){ location.hash = hash; }
@@ -499,9 +505,11 @@ function render(reset){
 }
 
 function renderCal(){
-  const lista = filtrados(), mapa = {};
+  const lista = filtrados().filter(e => fechaEnRango(e.fecha)), mapa = {};
   lista.forEach(e => (mapa[e.fecha] ||= []).push(e));
   $('mes').textContent = cap(cur.toLocaleDateString('es-MX',{month:'long',year:'numeric'}));
+  $('prev').disabled = cur <= MES_MIN;
+  $('next').disabled = cur >= MES_MAX;
   const offset = (new Date(cur.getFullYear(), cur.getMonth(), 1).getDay()+6)%7;   // lunes = 0
   const inicio = new Date(cur.getFullYear(), cur.getMonth(), 1-offset);
   const semanas = Math.ceil((offset + new Date(cur.getFullYear(), cur.getMonth()+1, 0).getDate())/7);
@@ -511,8 +519,9 @@ function renderCal(){
     const k = iso(d), evs = mapa[k]||[], dentro = d.getMonth()===cur.getMonth();
     if(dentro) delMes += evs.length;
     const label = fechaLarga(k)+(k===iso(hoy)?' (hoy)':'')+', '+(evs.length ? evs.length+(evs.length===1?' evento':' eventos') : 'sin eventos');
-    const cls = 'day'+(dentro?'':' fuera')+(k===iso(hoy)?' hoy':'')+' con'+(evs.length?' tiene':'');
-    const attrs = ' role="button" tabindex="0" data-dia="'+k+'"';
+    const enR = fechaEnRango(k);
+    const cls = 'day'+(dentro?'':' fuera')+(k===iso(hoy)?' hoy':'')+(enR?' con':'')+(evs.length?' tiene':'');
+    const attrs = enR ? ' role="button" tabindex="0" data-dia="'+k+'"' : '';
     h += '<div class="'+cls+'"'+attrs+' aria-label="'+esc(label)+'"><span class="num">'+d.getDate()+'</span><div class="evs">';
     evs.slice(0,MAX_PUNTOS).forEach(e => { h += '<i class="pt cat-'+cat(e)+'"></i><span class="chip cat-'+cat(e)+'">'+esc(e.titulo)+'</span>'; });
     if(evs.length>MAX_PUNTOS) h += '<span class="mas">+'+(evs.length-MAX_PUNTOS)+' más</span>';
@@ -774,9 +783,9 @@ document.addEventListener('click', ev => {
 document.addEventListener('keydown', ev => {
   if((ev.key==='Enter'||ev.key===' ') && ev.target.matches('.day.con')){ ev.preventDefault(); ir('dia/'+ev.target.dataset.dia); }
 });
-$('prev').onclick = () => { cur = new Date(cur.getFullYear(), cur.getMonth()-1, 1); render(); };
-$('next').onclick = () => { cur = new Date(cur.getFullYear(), cur.getMonth()+1, 1); render(); };
-$('hoy').onclick  = () => { cur = new Date(hoy.getFullYear(), hoy.getMonth(), 1); render(); };
+$('prev').onclick = () => { cur = clampMes(new Date(cur.getFullYear(), cur.getMonth()-1, 1)); render(); };
+$('next').onclick = () => { cur = clampMes(new Date(cur.getFullYear(), cur.getMonth()+1, 1)); render(); };
+$('hoy').onclick  = () => { cur = clampMes(new Date(hoy.getFullYear(), hoy.getMonth(), 1)); render(); };
 ['f-q','f-cat','f-mod'].forEach(id => $(id).addEventListener('input', () => render()));
 
 ruta = leerRuta();
