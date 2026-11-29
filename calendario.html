@@ -276,6 +276,12 @@ details.acceso p{font-size:.84rem;margin:0 0 10px;color:var(--muted)}
     </div>
     <p class="ayuda" style="margin-top:-6px">Si lo dejas vacío, será un evento de todo el día.</p>
     <div class="field"><label for="n-lugar">Lugar</label><input class="input" id="n-lugar" list="dl-lugares" maxlength="120" autocomplete="off" placeholder="Ej. Oficinas Montecristo o Microsoft Teams"><datalist id="dl-lugares"></datalist></div>
+    <details class="mas-op" id="n-ubic-w"><summary>📍 Ubicación con mapa (aparece al elegir este lugar)</summary>
+      <div class="field"><label for="n-ubic-dir">Dirección</label><input class="input" id="n-ubic-dir" maxlength="200" autocomplete="off" placeholder="Ej. Av. Shutan, Residencial Montecristo, Mérida"></div>
+      <div class="field"><label for="n-ubic-coord">Coordenadas (opcional)</label><input class="input" id="n-ubic-coord" maxlength="60" autocomplete="off" placeholder="21.0106909,-89.6012775"></div>
+      <div class="field"><label for="n-ubic-maps">Enlace de Google Maps (opcional)</label><input class="input" id="n-ubic-maps" type="url" placeholder="https://maps.app.goo.gl/..." autocomplete="off"></div>
+      <div class="field"><label for="n-ubic-embed">Mapa embebido</label><textarea class="input" id="n-ubic-embed" rows="3" placeholder="En Google Maps: Compartir › Insertar un mapa. Pega el código completo o el enlace del mapa."></textarea><p class="ayuda">Solo mapas de Google (google.com/maps/embed).</p></div>
+    </details>
     <div class="fila2">
       <div class="field"><label for="n-cat">Categoría</label><input class="input" id="n-cat" list="dl-cats" maxlength="40" autocomplete="off" placeholder="capacitacion"><datalist id="dl-cats"></datalist></div>
       <div class="field"><label for="n-mod">Modalidad</label><select class="input" id="n-mod"><option value="presencial">Presencial</option><option value="virtual">Virtual</option><option value="hibrido">Híbrido</option></select></div>
@@ -598,7 +604,7 @@ function aviso(txt){ const t = $('toast'); t.textContent = txt; t.hidden = false
 function msg(txt, tipo){ $('dn-msg').innerHTML = txt ? '<div class="msg '+(tipo||'')+'">'+txt+'</div>' : ''; }
 
 function abrirNuevo(fecha){
-  const f = $('f-nuevo'); f.reset(); msg(''); delete f.dataset.editId; $('n-quitar-lista').hidden = true;
+  const f = $('f-nuevo'); f.reset(); msg(''); delete f.dataset.editId; $('n-quitar-lista').hidden = true; $('n-ubic-w').open = false;
   $('dn-t').textContent = 'Agregar evento'; $('n-ok').textContent = 'Publicar evento';
   $('n-fecha').value = validFecha(fecha) ? fecha : (ruta.v==='dia' ? ruta.dia : iso(hoy));
   $('n-hasta-w').hidden = true;
@@ -624,9 +630,32 @@ function abrirEditar(id){
   $('n-org').value = x.organizador || ''; $('n-url').value = x.url || ''; $('n-desc').value = x.descripcion || '';
   $('n-part').value = Array.isArray(x.participantes) ? listaATexto(x.participantes) : '';
   $('n-quitar-lista').hidden = !Array.isArray(x.participantes);
+  const u = UBIC[norm(x.lugar || '')];
+  $('n-ubic-dir').value = u?.direccion || ''; $('n-ubic-coord').value = u?.coordenadas || '';
+  $('n-ubic-maps').value = u?.maps_url || ''; $('n-ubic-embed').value = u?.mapa_embed || '';
+  $('n-ubic-w').open = !!u;
   if(x.recurrencia){ $('n-rep').checked = true; $('n-hasta-w').hidden = false; $('n-hasta').value = x.recurrencia.hasta || ''; }
   actualizarCuenta($('n-part'));
   $('dn-masop').open = true;
+}
+
+/* Ubicación capturada en el formulario de edición. Devuelve null si no se llenó nada,
+   {error} si algo no es válido, o {nombre, datos} para guardar en data/ubicaciones.json */
+function leerUbicacion(){
+  const nombre = $('n-lugar').value.trim();
+  const dir = $('n-ubic-dir').value.trim(), coord = $('n-ubic-coord').value.trim();
+  const maps = $('n-ubic-maps').value.trim(), emb = $('n-ubic-embed').value.trim();
+  if(!dir && !coord && !maps && !emb) return null;
+  if(!nombre) return {error:'Escribe el lugar del evento para asociarle la ubicación.'};
+  if(maps && !/^https?:\/\//i.test(maps)) return {error:'El enlace de Maps debe empezar con https://'};
+  const src = emb ? (/^https:\/\//i.test(emb) ? emb : srcMapa(emb)) : '';
+  if(emb && (!/^https:\/\/www\.google\.com\/maps\/embed/i.test(src) || /["'<>]/.test(src)))
+    return {error:'El mapa debe ser de Google Maps: en Google Maps usa «Compartir › Insertar un mapa».'};
+  const prev = UBIC[norm(nombre)] || {};
+  const datos = {direccion:dir, coordenadas:coord, maps_url:maps,
+    mapa_embed: src ? '<iframe src="'+src+'" width="600" height="450" style="border:0;" allowfullscreen="" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>' : '',
+    foto: prev.foto || ''};
+  return {nombre, datos: Object.fromEntries(Object.entries(datos).filter(([, v]) => v))};
 }
 
 function leerFormulario(){
@@ -703,6 +732,25 @@ async function ghEditar(repo, token, id, ev){
     j.eventos[i] = nuevo;
   }, 'Editar evento: '+ev.titulo);
 }
+/* Guarda o reemplaza una ubicación en data/ubicaciones.json (mismo control de conflictos que los eventos) */
+async function ghModificarUbicaciones(repo, token, mutar, mensaje){
+  const ruta = 'data/ubicaciones.json';
+  const url = 'https://api.github.com/repos/'+repo+'/contents/'+ruta;
+  const h = {'Authorization':'Bearer '+token, 'Accept':'application/vnd.github+json'};
+  for(let i=0; i<2; i++){
+    const r = await fetch(url, {headers:h, cache:'no-store'});
+    if(r.status===401 || r.status===403 || r.status===404) throw new Error('permiso');
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const f = await r.json(), j = JSON.parse(fromB64(f.content));
+    mutar(j);
+    const p = await fetch(url, {method:'PUT', headers:{...h,'Content-Type':'application/json'},
+      body:JSON.stringify({message:mensaje, content:toB64(JSON.stringify(j, null, 2)+'\n'), sha:f.sha})});
+    if(p.ok) return;
+    if(p.status===401 || p.status===403 || p.status===404) throw new Error('permiso');
+    if(p.status!==409 && p.status!==422) throw new Error('HTTP '+p.status);
+  }
+  throw new Error('conflicto');
+}
 async function ghGuardar(repo, token, ev){
   return ghModificar(repo, token, j => { if(j.eventos.some(x => x.id===ev.id)) ev.id += '-'+Date.now().toString(36); j.eventos.push(ev); }, 'Agregar evento: '+ev.titulo);
 }
@@ -738,10 +786,14 @@ $('f-nuevo').addEventListener('submit', async ev => {
     $('dn-acceso').open = true;
     return msg('Falta configurar el acceso (abajo): repositorio y token. Es solo la primera vez. También puedes copiar el evento.', 'err');
   }
+  const ub = leerUbicacion();
+  if(ub && ub.error){ $('n-ubic-w').open = true; return msg(ub.error, 'err'); }
   store.set('gh_repo', repo); store.set('gh_token', token); aplicarAdmin();
   const ok = $('n-ok'); ok.disabled = true; ok.textContent = 'Publicando…'; msg('');
   try{
+    if(ub) await ghModificarUbicaciones(repo, token, j => { j[ub.nombre] = ub.datos; }, 'Ubicación: '+ub.nombre);
     await (editId ? ghEditar(repo, token, editId, e) : ghGuardar(repo, token, e));
+    if(ub) UBIC[norm(ub.nombre)] = {...ub.datos, nombre:ub.nombre};
     const nuevos = expandir([e]);
     eventos = eventos.filter(x => !editId || baseId(x)!==editId).concat(nuevos).sort(porHora); prepararCategorias();
     const f = nuevos[0] && nuevos[0].fecha; if(f) cur = clampMes(new Date(parse(f).getFullYear(), parse(f).getMonth(), 1));
@@ -797,6 +849,13 @@ $('f-lista').addEventListener('submit', async ev => {
 $('n-quitar').onclick = () => { store.set('gh_token',''); store.set('admin',''); $('n-token').value = ''; $('dlg-nuevo').close(); aplicarAdmin(); render(); aviso('Modo editor desactivado en este dispositivo.'); };
 $('n-rep').onchange = () => { $('n-hasta-w').hidden = !$('n-rep').checked; };
 $('n-lugar').addEventListener('input', () => { if(/teams|en l[ií]nea|virtual/i.test($('n-lugar').value)) $('n-mod').value = 'virtual'; });
+/* La ubicación sigue al nombre del lugar: si cambia, se carga la de ese nombre o se vacía la sección */
+$('n-lugar').addEventListener('change', () => {
+  const u = UBIC[norm($('n-lugar').value.trim())];
+  $('n-ubic-dir').value = u?.direccion || ''; $('n-ubic-coord').value = u?.coordenadas || '';
+  $('n-ubic-maps').value = u?.maps_url || ''; $('n-ubic-embed').value = u?.mapa_embed || '';
+  $('n-ubic-w').open = !!u;
+});
 
 /* ========== Ayuda ========== */
 function abrirAyuda(){ $('dlg-ayuda').showModal(); store.set('guia_vista','1'); }
