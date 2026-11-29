@@ -388,6 +388,7 @@ const MES_MAX = new Date(2027, 0, 1);
 const clampMes = d => new Date(Math.min(Math.max(d, MES_MIN), MES_MAX));
 const fechaEnRango = s => { const [y,m,d] = s.split('-').map(Number); const f = new Date(y,m-1,d); return f >= MES_MIN && f < new Date(2027, 1, 1); };
 let imgEvento = '', imgEventoPendiente = null;   // imagen actual (ruta) y nueva (imagen optimizada)
+let imgQuitada = false;   // true solo si el administrador quitó la imagen a propósito
 let excFechas = [];   // fechas que no se repiten en la serie que se está editando
 const MAX_PUNTOS = 3;   // puntos de color por día; el resto se indica con "+N más"
 
@@ -634,7 +635,7 @@ function msg(txt, tipo){ $('dn-msg').innerHTML = txt ? '<div class="msg '+(tipo|
 function abrirNuevo(fecha){
   const f = $('f-nuevo'); f.reset(); msg(''); delete f.dataset.editId; delete f.dataset.occFecha; $('n-quitar-lista').hidden = true; $('n-ubic-w').open = false; $('n-eliminar').hidden = true;
   excFechas = []; renderExc(); $('n-exc-w').hidden = true;
-  imgEvento = ''; imgEventoPendiente = null; $('n-img-quitar').hidden = true; $('n-img-ayuda').textContent = 'Se muestra junto al evento para darle más visibilidad.';
+  imgEvento = ''; imgEventoPendiente = null; imgQuitada = false; $('n-img-quitar').hidden = true; $('n-img-ayuda').textContent = 'Se muestra junto al evento para darle más visibilidad.';
   fotoPendiente = null; $('n-ubic-foto-ayuda').textContent = 'Cada ubicación necesita una foto. Se optimiza automáticamente antes de subirla.';
   $('dn-t').textContent = 'Agregar evento'; $('n-ok').textContent = 'Publicar evento';
   $('n-fecha').value = validFecha(fecha) ? fecha : (ruta.v==='dia' ? ruta.dia : iso(hoy));
@@ -670,7 +671,7 @@ function abrirEditar(id, fecha){
   $('f-nuevo').dataset.occFecha = fecha || '';
   excFechas = [...new Set([].concat(x.excepciones || [], x.recurrencia?.excepciones || []))].sort(); renderExc();
   $('n-exc-w').hidden = !x.recurrencia;
-  imgEvento = x.imagen || ''; imgEventoPendiente = null; $('n-img').value = ''; $('n-img-quitar').hidden = !imgEvento;
+  imgEvento = x.imagen || ''; imgEventoPendiente = null; imgQuitada = false; $('n-img').value = ''; $('n-img-quitar').hidden = !imgEvento;
   $('n-img-ayuda').textContent = imgEvento ? 'Imagen actual: '+imgEvento+'. Elige otra solo si quieres reemplazarla.' : 'Se muestra junto al evento para darle más visibilidad.';
   if(x.recurrencia){ $('n-rep').checked = true; $('n-hasta-w').hidden = false; $('n-hasta').value = x.recurrencia.hasta || ''; }
   actualizarCuenta($('n-part'));
@@ -767,6 +768,8 @@ async function ghEditar(repo, token, id, ev){
   return ghModificar(repo, token, j => {
     const i = j.eventos.findIndex(x => x.id===id); if(i<0) throw new Error('noevento');
     const old = j.eventos[i], nuevo = {...ev, id};
+    // La copia del editor pudo ser anterior a la última imagen guardada: si no trae imagen y no se quitó, se conserva la del archivo
+    if(!nuevo.imagen && old.imagen && !imgQuitada) nuevo.imagen = old.imagen;
     j.eventos[i] = nuevo;
   }, 'Editar evento: '+ev.titulo);
 }
@@ -1055,7 +1058,7 @@ $('n-img').addEventListener('change', async () => {
   }catch(err){ console.error(err); $('n-img').value = ''; msg('No se pudo leer esa imagen. Prueba con JPG o PNG.', 'err'); }
 });
 $('n-img-quitar').onclick = () => {
-  imgEvento = ''; imgEventoPendiente = null; $('n-img').value = ''; $('n-img-quitar').hidden = true;
+  imgEvento = ''; imgEventoPendiente = null; imgQuitada = true; $('n-img').value = ''; $('n-img-quitar').hidden = true;
   $('n-img-ayuda').textContent = 'La imagen se quitará al guardar los cambios.';
 };
 /* Quitar la lista de invitados: se borra del formulario y el evento pierde sus participantes al guardar */
