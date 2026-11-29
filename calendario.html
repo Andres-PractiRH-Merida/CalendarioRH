@@ -134,7 +134,8 @@ h1{font-size:1.4rem}header.top{padding:20px 0 10px}
 .dow div{font-size:.78rem}
 .filters{grid-template-columns:2fr 1fr 1fr}
 .dia-cuerpo.con-ubic{grid-template-columns:minmax(0,1fr) 380px}.dia-cuerpo:not(.con-ubic) .agenda{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
-.ubic{position:sticky;top:12px}
+.ubics{position:sticky;top:12px;align-self:start;display:grid;gap:16px;min-width:0}
+.ubics .ubic{position:static;margin:0}
 #vista-cal .bar{max-width:520px;margin-left:auto;margin-right:auto}
 }
 
@@ -572,7 +573,7 @@ function renderDia(){
       (esAdmin() ? '<button type="button" class="btn btn-sm" data-editar="'+esc(baseId(e))+'">✏️ Editar evento</button>' : '')+
       (esAdmin() ? '<button type="button" class="btn btn-sm" data-lista="'+esc(baseId(e))+'">👥 '+(Array.isArray(e.participantes)?'Editar':'Cargar')+' lista de invitados</button>' : '')+
       (/^https?:\/\//i.test(e.url||'') ? '<a class="btn btn-primary" href="'+esc(e.url)+'" target="_blank" rel="noopener noreferrer">Ver más información<span class="sr-only"> (se abre en una pestaña nueva)</span></a>' : '')+
-      '</li>').join('')+'</ul>'+ubics.map(panelUbicacion).join('')+'</div>';
+      '</li>').join('')+'</ul>'+(ubics.length ? '<div class="ubics">'+ubics.map(panelUbicacion).join('')+'</div>' : '')+'</div>';
 }
 
 /* ========== Agregar evento ==========
