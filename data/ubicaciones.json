@@ -9,6 +9,7 @@
   "Sala OXXO Sirena": {
     "direccion": "77 126 74, Centro, 97320 Progreso, Yuc.",
     "maps_url": "https://maps.app.goo.gl/TF2o5sdHejugAQCp8",
-    "mapa_embed": "<iframe src=\"https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d237929.2473755884!2d-89.85976869644527!3d21.285535578704255!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x8f55c331413a3e5f%3A0xd709b46c24fa25b2!2sOxxo%20Sirena!5e0!3m2!1ses!2smx!4v1795913318515!5m2!1ses!2smx\" width=\"600\" height=\"450\" style=\"border:0;\" allowfullscreen=\"\" loading=\"lazy\" referrerpolicy=\"strict-origin-when-cross-origin\"></iframe>"
+    "mapa_embed": "<iframe src=\"https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d237929.2473755884!2d-89.85976869644527!3d21.285535578704255!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x8f55c331413a3e5f%3A0xd709b46c24fa25b2!2sOxxo%20Sirena!5e0!3m2!1ses!2smx!4v1795913318515!5m2!1ses!2smx\" width=\"600\" height=\"450\" style=\"border:0;\" allowfullscreen=\"\" loading=\"lazy\" referrerpolicy=\"strict-origin-when-cross-origin\"></iframe>",
+    "foto": "assets/sala-oxxo-sirena.webp"
   }
 }
