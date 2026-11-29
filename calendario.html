@@ -289,7 +289,8 @@ details.acceso p{font-size:.84rem;margin:0 0 10px;color:var(--muted)}
       <div class="field"><label for="n-part">Lista de invitados</label>
         <input class="input xl" type="file" accept=".xlsx,.xls,.csv" data-destino="n-part" aria-label="Subir lista desde Excel">
         <textarea class="input lista-ta" id="n-part" placeholder="O pega aquí desde Excel las columnas: asesor, tienda, nombre"></textarea>
-        <p class="ayuda" data-cuenta="n-part">Opcional. En Excel selecciona las 3 columnas (asesor, tienda, nombre), copia y pega aquí. Con lista, el evento muestra «Ver lista de participantes».</p></div>
+        <p class="ayuda" data-cuenta="n-part">Opcional. En Excel selecciona las 3 columnas (asesor, tienda, nombre), copia y pega aquí. Con lista, el evento muestra «Ver lista de participantes».</p>
+        <button type="button" class="btn btn-sm" id="n-quitar-lista" hidden>🗑 Quitar lista de invitados</button></div>
       <label class="chk"><input type="checkbox" id="n-rep"> Se repite cada semana (el mismo día)</label>
       <div class="field" id="n-hasta-w" hidden><label for="n-hasta">Repetir hasta</label><input class="input" id="n-hasta" type="date"></div>
      </div>
@@ -597,7 +598,7 @@ function aviso(txt){ const t = $('toast'); t.textContent = txt; t.hidden = false
 function msg(txt, tipo){ $('dn-msg').innerHTML = txt ? '<div class="msg '+(tipo||'')+'">'+txt+'</div>' : ''; }
 
 function abrirNuevo(fecha){
-  const f = $('f-nuevo'); f.reset(); msg(''); delete f.dataset.editId;
+  const f = $('f-nuevo'); f.reset(); msg(''); delete f.dataset.editId; $('n-quitar-lista').hidden = true;
   $('dn-t').textContent = 'Agregar evento'; $('n-ok').textContent = 'Publicar evento';
   $('n-fecha').value = validFecha(fecha) ? fecha : (ruta.v==='dia' ? ruta.dia : iso(hoy));
   $('n-hasta-w').hidden = true;
@@ -622,6 +623,7 @@ function abrirEditar(id){
   $('n-lugar').value = x.lugar || ''; $('n-cat').value = x.categoria || ''; $('n-mod').value = x.modalidad || 'presencial';
   $('n-org').value = x.organizador || ''; $('n-url').value = x.url || ''; $('n-desc').value = x.descripcion || '';
   $('n-part').value = Array.isArray(x.participantes) ? listaATexto(x.participantes) : '';
+  $('n-quitar-lista').hidden = !Array.isArray(x.participantes);
   if(x.recurrencia){ $('n-rep').checked = true; $('n-hasta-w').hidden = false; $('n-hasta').value = x.recurrencia.hasta || ''; }
   actualizarCuenta($('n-part'));
   $('dn-masop').open = true;
@@ -817,6 +819,14 @@ document.addEventListener('keydown', ev => {
 $('prev').onclick = () => { cur = clampMes(new Date(cur.getFullYear(), cur.getMonth()-1, 1)); render(); };
 $('next').onclick = () => { cur = clampMes(new Date(cur.getFullYear(), cur.getMonth()+1, 1)); render(); };
 $('hoy').onclick  = () => { cur = clampMes(new Date(hoy.getFullYear(), hoy.getMonth(), 1)); render(); };
+/* Quitar la lista de invitados: se borra del formulario y el evento pierde sus participantes al guardar */
+$('n-quitar-lista').onclick = () => {
+  $('n-part').value = '';
+  document.querySelector('[data-destino="n-part"]').value = '';
+  actualizarCuenta($('n-part'));
+  $('n-quitar-lista').hidden = true;
+  msg('La lista de invitados se quitará al guardar los cambios.');
+};
 ['f-q','f-cat','f-mod'].forEach(id => $(id).addEventListener('input', () => render()));
 
 ruta = leerRuta();
