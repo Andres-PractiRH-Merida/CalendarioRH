@@ -136,6 +136,8 @@ h1{font-size:1.4rem}header.top{padding:20px 0 10px}
 .dia-cuerpo.con-ubic{grid-template-columns:minmax(0,1fr) 380px}.dia-cuerpo:not(.con-ubic) .agenda{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 .ubics{position:sticky;top:12px;align-self:start;display:grid;gap:16px;min-width:0}
 .ubics .ubic{position:static;margin:0}
+.exc-lista{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px}
+.exc-lista li{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.92rem}
 #vista-cal .bar{max-width:520px;margin-left:auto;margin-right:auto}
 }
 
@@ -303,6 +305,10 @@ details.acceso p{font-size:.84rem;margin:0 0 10px;color:var(--muted)}
         <button type="button" class="btn btn-sm" id="n-quitar-lista" hidden>🗑 Quitar lista de invitados</button></div>
       <label class="chk"><input type="checkbox" id="n-rep"> Se repite cada semana (el mismo día)</label>
       <div class="field" id="n-hasta-w" hidden><label for="n-hasta">Repetir hasta</label><input class="input" id="n-hasta" type="date"></div>
+      <div class="field" id="n-exc-w" hidden><label for="n-exc-f">Fechas que no se repiten</label>
+        <div class="fila2"><input class="input" id="n-exc-f" type="date"><button type="button" class="btn" id="n-exc-add">Quitar esta fecha</button></div>
+        <ul class="exc-lista" id="n-exc-lista"></ul>
+        <p class="ayuda">Úsalo para saltar fechas de la serie, por ejemplo un lunes sin sesión. Debe ser del mismo día de la semana que la serie.</p></div>
      </div>
     </details>
 
@@ -325,6 +331,17 @@ details.acceso p{font-size:.84rem;margin:0 0 10px;color:var(--muted)}
 </dialog>
 
 <!-- Ventana: lista de invitados de un evento existente -->
+<dialog id="dlg-borrar" aria-labelledby="db-t">
+  <div class="dlg-h"><h2 id="db-t">Eliminar evento</h2><button type="button" class="btn btn-sm" id="db-x" aria-label="Cerrar">✕</button></div>
+  <div class="dlg-b">
+    <p id="db-txt" style="margin:0"></p>
+    <div style="display:grid;gap:8px">
+      <button type="button" class="btn" id="db-solo">Solo esta fecha</button>
+      <button type="button" class="btn btn-primary" id="db-serie">Toda la serie</button>
+    </div>
+  </div>
+  <div class="dlg-f"><button type="button" class="btn" id="db-cancel">Cancelar</button></div>
+</dialog>
 <dialog id="dlg-lista" aria-labelledby="dl-t">
  <form id="f-lista" class="dlg-form">
   <div class="dlg-h"><h2 id="dl-t">Lista de invitados</h2><button type="button" class="btn btn-sm" data-cerrar aria-label="Cerrar">✕</button></div>
@@ -365,6 +382,7 @@ const MES_MIN = new Date(2026, 10, 1);
 const MES_MAX = new Date(2027, 0, 1);
 const clampMes = d => new Date(Math.min(Math.max(d, MES_MIN), MES_MAX));
 const fechaEnRango = s => { const [y,m,d] = s.split('-').map(Number); const f = new Date(y,m-1,d); return f >= MES_MIN && f < new Date(2027, 1, 1); };
+let excFechas = [];   // fechas que no se repiten en la serie que se está editando
 const MAX_PUNTOS = 3;   // puntos de color por día; el resto se indica con "+N más"
 
 /* ========== Estado ========== */
@@ -570,7 +588,7 @@ function renderDia(){
       '<dl>'+fila('Lugar',e.lugar)+fila('Organizador',e.organizador)+'</dl>'+
       (e.descripcion ? '<p>'+esc(e.descripcion)+'</p>' : '')+
       participantes(e)+
-      (esAdmin() ? '<button type="button" class="btn btn-sm" data-editar="'+esc(baseId(e))+'">✏️ Editar evento</button>' : '')+
+      (esAdmin() ? '<button type="button" class="btn btn-sm" data-editar="'+esc(baseId(e))+'" data-fecha="'+k+'">✏️ Editar evento</button>' : '')+
       (esAdmin() ? '<button type="button" class="btn btn-sm" data-lista="'+esc(baseId(e))+'">👥 '+(Array.isArray(e.participantes)?'Editar':'Cargar')+' lista de invitados</button>' : '')+
       (/^https?:\/\//i.test(e.url||'') ? '<a class="btn btn-primary" href="'+esc(e.url)+'" target="_blank" rel="noopener noreferrer">Ver más información<span class="sr-only"> (se abre en una pestaña nueva)</span></a>' : '')+
       '</li>').join('')+'</ul>'+(ubics.length ? '<div class="ubics">'+ubics.map(panelUbicacion).join('')+'</div>' : '')+'</div>';
@@ -608,7 +626,8 @@ function aviso(txt){ const t = $('toast'); t.textContent = txt; t.hidden = false
 function msg(txt, tipo){ $('dn-msg').innerHTML = txt ? '<div class="msg '+(tipo||'')+'">'+txt+'</div>' : ''; }
 
 function abrirNuevo(fecha){
-  const f = $('f-nuevo'); f.reset(); msg(''); delete f.dataset.editId; $('n-quitar-lista').hidden = true; $('n-ubic-w').open = false; $('n-eliminar').hidden = true;
+  const f = $('f-nuevo'); f.reset(); msg(''); delete f.dataset.editId; delete f.dataset.occFecha; $('n-quitar-lista').hidden = true; $('n-ubic-w').open = false; $('n-eliminar').hidden = true;
+  excFechas = []; renderExc(); $('n-exc-w').hidden = true;
   fotoPendiente = null; $('n-ubic-foto-ayuda').textContent = 'Cada ubicación necesita una foto. Se optimiza automáticamente antes de subirla.';
   $('dn-t').textContent = 'Agregar evento'; $('n-ok').textContent = 'Publicar evento';
   $('n-fecha').value = validFecha(fecha) ? fecha : (ruta.v==='dia' ? ruta.dia : iso(hoy));
@@ -625,7 +644,7 @@ function abrirNuevo(fecha){
 }
 
 /* Abre la misma ventana de «Agregar evento» precargada con un evento existente (solo administración) */
-function abrirEditar(id){
+function abrirEditar(id, fecha){
   const x = eventos.find(e => baseId(e)===id); if(!x) return;
   abrirNuevo(x.recurrencia ? x.recurrencia.desde : x.fecha);
   $('f-nuevo').dataset.editId = id;
@@ -641,6 +660,9 @@ function abrirEditar(id){
   $('n-ubic-w').open = !!u;
   fotoPendiente = null; $('n-ubic-foto-ayuda').textContent = u?.foto ? 'Foto actual: '+u.foto+'. Elige otra solo si quieres reemplazarla.' : 'Este lugar aún no tiene foto. Agrega una para guardarlo.';
   $('n-eliminar').hidden = false;
+  $('f-nuevo').dataset.occFecha = fecha || '';
+  excFechas = [...new Set([].concat(x.excepciones || [], x.recurrencia?.excepciones || []))].sort(); renderExc();
+  $('n-exc-w').hidden = !x.recurrencia;
   if(x.recurrencia){ $('n-rep').checked = true; $('n-hasta-w').hidden = false; $('n-hasta').value = x.recurrencia.hasta || ''; }
   actualizarCuenta($('n-part'));
   $('dn-masop').open = true;
@@ -676,6 +698,7 @@ function leerFormulario(){
     e.recurrencia = {dia_semana:dias[parse(e.fecha).getDay()], desde:e.fecha, hasta:v('n-hasta')};
     delete e.fecha;
   }
+  if(e.recurrencia && excFechas.length) e.excepciones = [...excFechas];
   e.id = (e.fecha || e.recurrencia.desde)+'-'+slug(e.titulo).slice(0,50);
   return e;
 }
@@ -734,8 +757,6 @@ async function ghEditar(repo, token, id, ev){
   return ghModificar(repo, token, j => {
     const i = j.eventos.findIndex(x => x.id===id); if(i<0) throw new Error('noevento');
     const old = j.eventos[i], nuevo = {...ev, id};
-    if(old.excepciones) nuevo.excepciones = old.excepciones;
-    if(old.recurrencia && nuevo.recurrencia && old.recurrencia.excepciones) nuevo.recurrencia.excepciones = old.recurrencia.excepciones;
     j.eventos[i] = nuevo;
   }, 'Editar evento: '+ev.titulo);
 }
@@ -757,6 +778,17 @@ async function ghModificarUbicaciones(repo, token, mutar, mensaje){
     if(p.status!==409 && p.status!==422) throw new Error('HTTP '+p.status);
   }
   throw new Error('conflicto');
+}
+/* Agrega una fecha a las excepciones del evento (solo esa ocurrencia deja de aparecer) */
+async function ghExcluirFecha(repo, token, id, fecha){
+  let nuevo = null;
+  await ghModificar(repo, token, j => {
+    const i = j.eventos.findIndex(x => x.id===id); if(i<0) throw new Error('noevento');
+    const e = j.eventos[i];
+    e.excepciones = [...new Set([...(e.excepciones || []), fecha])].sort();
+    nuevo = JSON.parse(JSON.stringify(e));
+  }, 'Quitar '+fecha+' de la serie: '+id);
+  return nuevo;
 }
 /* Quita el evento (todas sus fechas si se repite) de data/eventos.json */
 async function ghEliminar(repo, token, id){
@@ -866,7 +898,7 @@ $('f-lista').addEventListener('submit', async ev => {
   }finally{ ok.disabled = false; ok.textContent = 'Guardar lista'; }
 });
 $('n-quitar').onclick = () => { store.set('gh_token',''); store.set('admin',''); $('n-token').value = ''; $('dlg-nuevo').close(); aplicarAdmin(); render(); aviso('Modo editor desactivado en este dispositivo.'); };
-$('n-rep').onchange = () => { $('n-hasta-w').hidden = !$('n-rep').checked; };
+$('n-rep').onchange = () => { $('n-hasta-w').hidden = !$('n-rep').checked; $('n-exc-w').hidden = !$('n-rep').checked; };
 $('n-lugar').addEventListener('input', () => { if(/teams|en l[ií]nea|virtual/i.test($('n-lugar').value)) $('n-mod').value = 'virtual'; });
 /* La ubicación sigue al nombre del lugar: si cambia, se carga la de ese nombre o se vacía la sección */
 $('n-lugar').addEventListener('change', () => {
@@ -926,7 +958,7 @@ document.addEventListener('click', ev => {
   if(t.closest('[data-cerrar]')) return t.closest('dialog').close();
   if(t.closest('[data-ayuda]')) return abrirAyuda();
   const n = t.closest('[data-nuevo]'); if(n) return abrirNuevo(n.dataset.nuevo);
-  const ed = t.closest('[data-editar]'); if(ed) return abrirEditar(ed.dataset.editar);
+  const ed = t.closest('[data-editar]'); if(ed) return abrirEditar(ed.dataset.editar, ed.dataset.fecha);
   const li = t.closest('[data-lista]'); if(li) return abrirLista(li.dataset.lista);
   if(t.closest('[data-volver]')) return history.length>1 ? history.back() : ir('calendario');
   const d = t.closest('[data-dia]'); if(d) ir('dia/'+d.dataset.dia);
@@ -937,19 +969,43 @@ document.addEventListener('keydown', ev => {
 $('prev').onclick = () => { cur = clampMes(new Date(cur.getFullYear(), cur.getMonth()-1, 1)); render(); };
 $('next').onclick = () => { cur = clampMes(new Date(cur.getFullYear(), cur.getMonth()+1, 1)); render(); };
 $('hoy').onclick  = () => { cur = clampMes(new Date(hoy.getFullYear(), hoy.getMonth(), 1)); render(); };
-/* Eliminar el evento que se está editando (pide confirmación; no toca las ubicaciones) */
-$('n-eliminar').onclick = async () => {
+/* Eliminar: si el evento se repite, el administrador elige entre quitar solo esta fecha o toda la serie */
+$('n-eliminar').onclick = () => {
   const id = $('f-nuevo').dataset.editId; if(!id) return;
-  if(!confirm('¿Eliminar este evento para todos? Si se repite, se eliminan todas sus fechas. Esta acción no se puede deshacer desde el calendario.')) return;
+  const x = eventos.find(e => baseId(e)===id);
+  if(x && x.recurrencia){
+    const fecha = $('f-nuevo').dataset.occFecha || '';
+    $('db-txt').textContent = 'Este evento se repite. ¿Qué quieres eliminar?';
+    $('db-solo').hidden = !fecha;
+    $('db-solo').textContent = fecha ? 'Solo el '+parse(fecha).toLocaleDateString('es-MX',{weekday:'long', day:'numeric', month:'long'}) : 'Solo esta fecha';
+    $('dlg-borrar').showModal();
+    return;
+  }
+  if(!confirm('¿Eliminar este evento? Esta acción no se puede deshacer desde el calendario.')) return;
+  borrarEvento(id, 'todo');
+};
+$('db-solo').onclick = () => { $('dlg-borrar').close(); borrarEvento($('f-nuevo').dataset.editId, 'fecha', $('f-nuevo').dataset.occFecha); };
+$('db-serie').onclick = () => { $('dlg-borrar').close(); borrarEvento($('f-nuevo').dataset.editId, 'todo'); };
+$('db-cancel').onclick = $('db-x').onclick = () => $('dlg-borrar').close();
+/* Quitar uno o todos los eventos de la serie desde el editor */
+async function borrarEvento(id, modo, fecha){
   const repo = $('n-repo').value.trim().replace(/^https?:\/\/github\.com\//i,'').replace(/\/+$/,''), token = $('n-token').value.trim();
   if(!/^[\w.-]+\/[\w.-]+$/.test(repo) || !token){ $('dn-acceso').open = true; return msg('Falta configurar el acceso (abajo): repositorio y token.', 'err'); }
+  if(modo==='fecha' && !validFecha(fecha)) return msg('No se identificó la fecha a quitar.', 'err');
   store.set('gh_repo', repo); store.set('gh_token', token); aplicarAdmin();
   const btn = $('n-eliminar'); btn.disabled = true; msg('');
   try{
-    await ghEliminar(repo, token, id);
-    eventos = eventos.filter(x => baseId(x)!==id); prepararCategorias();
-    $('dlg-nuevo').close(); ir('calendario'); render(true);
-    aviso('✓ Evento eliminado. Para todos desaparecerá en aproximadamente 1 minuto.');
+    if(modo==='fecha'){
+      const nuevo = await ghExcluirFecha(repo, token, id, fecha);
+      eventos = eventos.filter(x => baseId(x)!==id).concat(expandir([nuevo])).sort(porHora); prepararCategorias();
+      $('dlg-nuevo').close(); render(true);
+      aviso('✓ Se quitó esa fecha de la serie. Para todos desaparecerá en aproximadamente 1 minuto.');
+    }else{
+      await ghEliminar(repo, token, id);
+      eventos = eventos.filter(x => baseId(x)!==id); prepararCategorias();
+      $('dlg-nuevo').close(); ir('calendario'); render(true);
+      aviso('✓ Evento eliminado. Para todos desaparecerá en aproximadamente 1 minuto.');
+    }
   }catch(err){
     console.error(err);
     $('dn-acceso').open = true;
@@ -958,6 +1014,22 @@ $('n-eliminar').onclick = async () => {
       : err.message==='noevento' ? 'Ese evento ya no existe en GitHub. Recarga la página.'
       : 'No se pudo eliminar ('+esc(err.message)+'). Revisa tu conexión e inténtalo de nuevo.', 'err');
   }finally{ btn.disabled = false; }
+}
+function renderExc(){
+  $('n-exc-lista').innerHTML = excFechas.length
+    ? excFechas.map(f => '<li><span>'+esc(parse(f).toLocaleDateString('es-MX',{weekday:'long', day:'numeric', month:'long'}))+'</span><button type="button" class="btn btn-sm" data-quitar-exc="'+esc(f)+'">Quitar</button></li>').join('')
+    : '<li class="ayuda">Ninguna fecha excluida.</li>';
+}
+$('n-exc-add').onclick = () => {
+  const f = $('n-exc-f').value, desde = $('n-fecha').value, hasta = $('n-hasta').value;
+  if(!validFecha(f)) return msg('Elige una fecha.', 'err');
+  if(!validFecha(desde) || parse(f).getDay() !== parse(desde).getDay()) return msg('La fecha debe ser del mismo día de la semana que la serie.', 'err');
+  if(!validFecha(hasta) || f < desde || f > hasta) return msg('La fecha debe estar dentro de la serie («Repetir hasta»).', 'err');
+  excFechas = [...new Set([...excFechas, f])].sort(); renderExc(); $('n-exc-f').value = ''; msg('');
+};
+$('n-exc-lista').onclick = e => {
+  const b = e.target.closest('[data-quitar-exc]'); if(!b) return;
+  excFechas = excFechas.filter(f => f !== b.dataset.quitarExc); renderExc();
 };
 /* Quitar la lista de invitados: se borra del formulario y el evento pierde sus participantes al guardar */
 $('n-quitar-lista').onclick = () => {
