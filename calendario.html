@@ -280,6 +280,9 @@ details.acceso p{font-size:.84rem;margin:0 0 10px;color:var(--muted)}
       <div class="field"><label for="n-ubic-dir">Dirección</label><input class="input" id="n-ubic-dir" maxlength="200" autocomplete="off" placeholder="Ej. Av. Shutan, Residencial Montecristo, Mérida"></div>
       <div class="field"><label for="n-ubic-coord">Coordenadas (opcional)</label><input class="input" id="n-ubic-coord" maxlength="60" autocomplete="off" placeholder="21.0106909,-89.6012775"></div>
       <div class="field"><label for="n-ubic-maps">Enlace de Google Maps (opcional)</label><input class="input" id="n-ubic-maps" type="url" placeholder="https://maps.app.goo.gl/..." autocomplete="off"></div>
+      <div class="field"><label for="n-ubic-foto">Fotografía del lugar (obligatoria)</label>
+        <input class="input xl" type="file" id="n-ubic-foto" accept="image/*">
+        <p class="ayuda" id="n-ubic-foto-ayuda">Cada ubicación necesita una foto. Se optimiza automáticamente antes de subirla.</p></div>
       <div class="field"><label for="n-ubic-embed">Mapa embebido</label><textarea class="input" id="n-ubic-embed" rows="3" placeholder="En Google Maps: Compartir › Insertar un mapa. Pega el código completo o el enlace del mapa."></textarea><p class="ayuda">Solo mapas de Google (google.com/maps/embed).</p></div>
     </details>
     <div class="fila2">
@@ -605,6 +608,7 @@ function msg(txt, tipo){ $('dn-msg').innerHTML = txt ? '<div class="msg '+(tipo|
 
 function abrirNuevo(fecha){
   const f = $('f-nuevo'); f.reset(); msg(''); delete f.dataset.editId; $('n-quitar-lista').hidden = true; $('n-ubic-w').open = false; $('n-eliminar').hidden = true;
+  fotoPendiente = null; $('n-ubic-foto-ayuda').textContent = 'Cada ubicación necesita una foto. Se optimiza automáticamente antes de subirla.';
   $('dn-t').textContent = 'Agregar evento'; $('n-ok').textContent = 'Publicar evento';
   $('n-fecha').value = validFecha(fecha) ? fecha : (ruta.v==='dia' ? ruta.dia : iso(hoy));
   $('n-hasta-w').hidden = true;
@@ -634,6 +638,7 @@ function abrirEditar(id){
   $('n-ubic-dir').value = u?.direccion || ''; $('n-ubic-coord').value = u?.coordenadas || '';
   $('n-ubic-maps').value = u?.maps_url || ''; $('n-ubic-embed').value = u?.mapa_embed || '';
   $('n-ubic-w').open = !!u;
+  fotoPendiente = null; $('n-ubic-foto-ayuda').textContent = u?.foto ? 'Foto actual: '+u.foto+'. Elige otra solo si quieres reemplazarla.' : 'Este lugar aún no tiene foto. Agrega una para guardarlo.';
   $('n-eliminar').hidden = false;
   if(x.recurrencia){ $('n-rep').checked = true; $('n-hasta-w').hidden = false; $('n-hasta').value = x.recurrencia.hasta || ''; }
   actualizarCuenta($('n-part'));
@@ -646,7 +651,7 @@ function leerUbicacion(){
   const nombre = $('n-lugar').value.trim();
   const dir = $('n-ubic-dir').value.trim(), coord = $('n-ubic-coord').value.trim();
   const maps = $('n-ubic-maps').value.trim(), emb = $('n-ubic-embed').value.trim();
-  if(!dir && !coord && !maps && !emb) return null;
+  if(!dir && !coord && !maps && !emb && !fotoPendiente) return null;
   if(!nombre) return {error:'Escribe el lugar del evento para asociarle la ubicación.'};
   if(maps && !/^https?:\/\//i.test(maps)) return {error:'El enlace de Maps debe empezar con https://'};
   const src = emb ? (/^https:\/\//i.test(emb) ? emb : srcMapa(emb)) : '';
@@ -796,9 +801,14 @@ $('f-nuevo').addEventListener('submit', async ev => {
   }
   const ub = leerUbicacion();
   if(ub && ub.error){ $('n-ubic-w').open = true; return msg(ub.error, 'err'); }
+  if(ub && !fotoPendiente && !ub.datos.foto){ $('n-ubic-w').open = true; return msg('Agrega una fotografía del lugar: cada ubicación necesita foto.', 'err'); }
   store.set('gh_repo', repo); store.set('gh_token', token); aplicarAdmin();
   const ok = $('n-ok'); ok.disabled = true; ok.textContent = 'Publicando…'; msg('');
   try{
+    if(ub && fotoPendiente){
+      ub.datos.foto = 'assets/'+slug(ub.nombre)+'.webp';
+      await ghSubirArchivo(repo, token, ub.datos.foto, await blobABase64(fotoPendiente), 'Foto de ubicación: '+ub.nombre);
+    }
     if(ub) await ghModificarUbicaciones(repo, token, j => { j[ub.nombre] = ub.datos; }, 'Ubicación: '+ub.nombre);
     await (editId ? ghEditar(repo, token, editId, e) : ghGuardar(repo, token, e));
     if(ub) UBIC[norm(ub.nombre)] = {...ub.datos, nombre:ub.nombre};
@@ -863,7 +873,47 @@ $('n-lugar').addEventListener('change', () => {
   $('n-ubic-dir').value = u?.direccion || ''; $('n-ubic-coord').value = u?.coordenadas || '';
   $('n-ubic-maps').value = u?.maps_url || ''; $('n-ubic-embed').value = u?.mapa_embed || '';
   $('n-ubic-w').open = !!u;
+  fotoPendiente = null; $('n-ubic-foto').value = '';
+  $('n-ubic-foto-ayuda').textContent = u?.foto ? 'Foto actual: '+u.foto+'. Elige otra solo si quieres reemplazarla.' : 'Este lugar aún no tiene foto. Agrega una para guardarlo.';
 });
+/* Foto de la ubicación: se optimiza en el navegador (WebP, máx. 1400 px) antes de subirla */
+let fotoPendiente = null;
+$('n-ubic-foto').addEventListener('change', async () => {
+  const file = $('n-ubic-foto').files[0]; fotoPendiente = null; if(!file) return;
+  try{ fotoPendiente = await optimizarFoto(file); $('n-ubic-foto-ayuda').textContent = 'Foto lista para subir ('+Math.round(fotoPendiente.size/1024)+' KB).'; }
+  catch(err){ console.error(err); $('n-ubic-foto').value = ''; msg('No se pudo leer esa imagen. Prueba con JPG o PNG.', 'err'); }
+});
+async function optimizarFoto(file){
+  const url = URL.createObjectURL(file);
+  try{
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const factor = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * factor); c.height = Math.round(img.naturalHeight * factor);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise(res => c.toBlob(res, 'image/webp', 0.82));
+    if(!blob) throw new Error('sin imagen');
+    return blob;
+  } finally { URL.revokeObjectURL(url); }
+}
+async function blobABase64(blob){
+  const bytes = new Uint8Array(await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsArrayBuffer(blob); })); let bin = '';
+  for(let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+/* Sube (o reemplaza) un archivo binario en el repositorio */
+async function ghSubirArchivo(repo, token, ruta, b64, mensaje){
+  const url = 'https://api.github.com/repos/'+repo+'/contents/'+ruta;
+  const h = {'Authorization':'Bearer '+token, 'Accept':'application/vnd.github+json'};
+  const r = await fetch(url, {headers:h, cache:'no-store'});
+  if(r.status===401 || r.status===403) throw new Error('permiso');
+  if(!r.ok && r.status!==404) throw new Error('HTTP '+r.status);
+  const sha = r.ok ? (await r.json()).sha : undefined;
+  const p = await fetch(url, {method:'PUT', headers:{...h,'Content-Type':'application/json'},
+    body:JSON.stringify({message:mensaje, content:b64, ...(sha ? {sha} : {})})});
+  if(p.status===401 || p.status===403 || p.status===404) throw new Error('permiso');
+  if(!p.ok) throw new Error('HTTP '+p.status);
+}
 
 /* ========== Ayuda ========== */
 function abrirAyuda(){ $('dlg-ayuda').showModal(); store.set('guia_vista','1'); }
