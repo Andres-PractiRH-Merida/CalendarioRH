@@ -138,6 +138,7 @@ h1{font-size:1.4rem}header.top{padding:20px 0 10px}
 .ubics .ubic{position:static;margin:0}
 .exc-lista{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px}
 .exc-lista li{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.92rem}
+.ev-img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px;display:block;margin-bottom:10px;background:var(--soft)}
 #vista-cal .bar{max-width:520px;margin-left:auto;margin-right:auto}
 }
 
@@ -298,6 +299,10 @@ details.acceso p{font-size:.84rem;margin:0 0 10px;color:var(--muted)}
       <div class="field"><label for="n-org">Organizador</label><input class="input" id="n-org" maxlength="120" autocomplete="off"></div>
       <div class="field"><label for="n-url">Enlace (Teams, registro, etc.)</label><input class="input" id="n-url" type="url" placeholder="https://" autocomplete="off"></div>
       <div class="field"><label for="n-desc">Descripción</label><textarea class="input" id="n-desc" maxlength="600"></textarea></div>
+      <div class="field"><label for="n-img">Imagen del evento (opcional)</label>
+        <input class="input xl" type="file" id="n-img" accept="image/*">
+        <p class="ayuda" id="n-img-ayuda">Se muestra junto al evento para darle más visibilidad.</p>
+        <button type="button" class="btn btn-sm" id="n-img-quitar" hidden>Quitar imagen</button></div>
       <div class="field"><label for="n-part">Lista de invitados</label>
         <input class="input xl" type="file" accept=".xlsx,.xls,.csv" data-destino="n-part" aria-label="Subir lista desde Excel">
         <textarea class="input lista-ta" id="n-part" placeholder="O pega aquí desde Excel las columnas: asesor, tienda, nombre"></textarea>
@@ -382,6 +387,7 @@ const MES_MIN = new Date(2026, 10, 1);
 const MES_MAX = new Date(2027, 0, 1);
 const clampMes = d => new Date(Math.min(Math.max(d, MES_MIN), MES_MAX));
 const fechaEnRango = s => { const [y,m,d] = s.split('-').map(Number); const f = new Date(y,m-1,d); return f >= MES_MIN && f < new Date(2027, 1, 1); };
+let imgEvento = '', imgEventoPendiente = null;   // imagen actual (ruta) y nueva (imagen optimizada)
 let excFechas = [];   // fechas que no se repiten en la serie que se está editando
 const MAX_PUNTOS = 3;   // puntos de color por día; el resto se indica con "+N más"
 
@@ -478,7 +484,7 @@ function panelUbicacion(u){
     '</div></section>';
 }
 /* Si la foto no carga, se oculta sin afectar el resto */
-document.addEventListener('error', ev => { if(ev.target.matches && ev.target.matches('.ubic .foto')) ev.target.remove(); }, true);
+document.addEventListener('error', ev => { if(ev.target.matches && ev.target.matches('.ubic .foto, .ev-img')) ev.target.remove(); }, true);
 
 /* ========== Carga de datos ========== */
 async function cargar(){
@@ -583,7 +589,7 @@ function renderDia(){
     '<div class="dia-h"><button type="button" class="btn btn-sm" data-volver>← Calendario</button>'+
     '<h2>'+esc(cap(fechaLarga(k)))+'</h2>'+(esAdmin() ? '<button type="button" class="btn btn-sm btn-primary" data-nuevo="'+k+'">+ Agregar evento este día</button>' : '')+'<p>'+(evs.length ? evs.length+(evs.length===1?' evento':' eventos') : (eventos.some(e => e.fecha===k) ? 'No hay eventos este día con los filtros actuales.' : 'No hay eventos programados este día.'))+'</p></div>'+
     '<div class="dia-cuerpo'+(ubics.length?' con-ubic':'')+'"><ul class="agenda">'+evs.map(e =>
-      '<li class="ev"><span class="hora">'+esc(horario(e))+'</span><h3>'+esc(e.titulo)+'</h3>'+
+      '<li class="ev">'+(e.imagen ? '<img class="ev-img" src="'+esc(e.imagen)+'" alt="'+esc(e.titulo)+'" loading="lazy">' : '')+'<span class="hora">'+esc(horario(e))+'</span><h3>'+esc(e.titulo)+'</h3>'+
       '<div class="tags"><span class="tag cat-'+cat(e)+'">'+CATS[cat(e)]+'</span><span class="tag m">'+esc(MODS[e.modalidad]||'Modalidad por confirmar')+'</span></div>'+
       '<dl>'+fila('Lugar',e.lugar)+fila('Organizador',e.organizador)+'</dl>'+
       (e.descripcion ? '<p>'+esc(e.descripcion)+'</p>' : '')+
@@ -628,6 +634,7 @@ function msg(txt, tipo){ $('dn-msg').innerHTML = txt ? '<div class="msg '+(tipo|
 function abrirNuevo(fecha){
   const f = $('f-nuevo'); f.reset(); msg(''); delete f.dataset.editId; delete f.dataset.occFecha; $('n-quitar-lista').hidden = true; $('n-ubic-w').open = false; $('n-eliminar').hidden = true;
   excFechas = []; renderExc(); $('n-exc-w').hidden = true;
+  imgEvento = ''; imgEventoPendiente = null; $('n-img-quitar').hidden = true; $('n-img-ayuda').textContent = 'Se muestra junto al evento para darle más visibilidad.';
   fotoPendiente = null; $('n-ubic-foto-ayuda').textContent = 'Cada ubicación necesita una foto. Se optimiza automáticamente antes de subirla.';
   $('dn-t').textContent = 'Agregar evento'; $('n-ok').textContent = 'Publicar evento';
   $('n-fecha').value = validFecha(fecha) ? fecha : (ruta.v==='dia' ? ruta.dia : iso(hoy));
@@ -663,6 +670,8 @@ function abrirEditar(id, fecha){
   $('f-nuevo').dataset.occFecha = fecha || '';
   excFechas = [...new Set([].concat(x.excepciones || [], x.recurrencia?.excepciones || []))].sort(); renderExc();
   $('n-exc-w').hidden = !x.recurrencia;
+  imgEvento = x.imagen || ''; imgEventoPendiente = null; $('n-img').value = ''; $('n-img-quitar').hidden = !imgEvento;
+  $('n-img-ayuda').textContent = imgEvento ? 'Imagen actual: '+imgEvento+'. Elige otra solo si quieres reemplazarla.' : 'Se muestra junto al evento para darle más visibilidad.';
   if(x.recurrencia){ $('n-rep').checked = true; $('n-hasta-w').hidden = false; $('n-hasta').value = x.recurrencia.hasta || ''; }
   actualizarCuenta($('n-part'));
   $('dn-masop').open = true;
@@ -699,6 +708,7 @@ function leerFormulario(){
     delete e.fecha;
   }
   if(e.recurrencia && excFechas.length) e.excepciones = [...excFechas];
+  if(imgEvento) e.imagen = imgEvento;
   e.id = (e.fecha || e.recurrencia.desde)+'-'+slug(e.titulo).slice(0,50);
   return e;
 }
@@ -838,6 +848,10 @@ $('f-nuevo').addEventListener('submit', async ev => {
   store.set('gh_repo', repo); store.set('gh_token', token); aplicarAdmin();
   const ok = $('n-ok'); ok.disabled = true; ok.textContent = 'Publicando…'; msg('');
   try{
+    if(imgEventoPendiente){
+      e.imagen = 'assets/eventos/'+e.id.replace(/[^\w.-]/g,'-')+'.webp';
+      await ghSubirArchivo(repo, token, e.imagen, await blobABase64(imgEventoPendiente), 'Imagen del evento: '+e.titulo);
+    }
     if(ub && fotoPendiente){
       ub.datos.foto = 'assets/'+slug(ub.nombre)+'.webp';
       await ghSubirArchivo(repo, token, ub.datos.foto, await blobABase64(fotoPendiente), 'Foto de ubicación: '+ub.nombre);
@@ -1030,6 +1044,19 @@ $('n-exc-add').onclick = () => {
 $('n-exc-lista').onclick = e => {
   const b = e.target.closest('[data-quitar-exc]'); if(!b) return;
   excFechas = excFechas.filter(f => f !== b.dataset.quitarExc); renderExc();
+};
+/* Imagen del evento: se optimiza en el navegador y se sube a assets/eventos/ al guardar */
+$('n-img').addEventListener('change', async () => {
+  const file = $('n-img').files[0]; imgEventoPendiente = null; if(!file) return;
+  try{
+    imgEventoPendiente = await optimizarFoto(file);
+    $('n-img-ayuda').textContent = 'Imagen lista para subir ('+Math.round(imgEventoPendiente.size/1024)+' KB).';
+    $('n-img-quitar').hidden = false;
+  }catch(err){ console.error(err); $('n-img').value = ''; msg('No se pudo leer esa imagen. Prueba con JPG o PNG.', 'err'); }
+});
+$('n-img-quitar').onclick = () => {
+  imgEvento = ''; imgEventoPendiente = null; $('n-img').value = ''; $('n-img-quitar').hidden = true;
+  $('n-img-ayuda').textContent = 'La imagen se quitará al guardar los cambios.';
 };
 /* Quitar la lista de invitados: se borra del formulario y el evento pierde sus participantes al guardar */
 $('n-quitar-lista').onclick = () => {
